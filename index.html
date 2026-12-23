@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Opening YouTube…</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      box-sizing: border-box;
+      background: #f2f2f2;
+      color: #222;
+      font: 16px/1.5 Arial, sans-serif;
+      text-align: center;
+    }
+    main { max-width: 520px; }
+    h1 { margin-bottom: 8px; color: #145db5; }
+    p { color: #555; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Opening YouTube…</h1>
+    <p>This test page sends the device diagnostics listed by the Echolog sample—including public IP and approximate IP-based location, where available—to the owner's Google Sheet, then opens the selected YouTube video.</p>
+    <p id="status">Sending test information…</p>
+    <noscript>This page needs JavaScript enabled to continue to YouTube.</noscript>
+  </main>
+
+  <script>
+    // 1) Paste your deployed Google Apps Script Web App URL here.
+    const SHEETS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwLIIFQe2SN9rZCyhDHxWMxj4BYMnDbqG9f_1UfpAwpUfrhd2VBpB9zZxmXlqYQHm7dSw/exec";
+
+    // 2) Your chosen YouTube destination.
+    const YOUTUBE_URL = "https://youtu.be/NNl2SzmeKpQ";
+
+    const IP_LOOKUP_URL = "https://wtfismyip.com/json";
+    const statusElement = document.getElementById("status");
+
+    function getBrowserDiagnostics() {
+      const screenWidth = window.screen?.availWidth ?? null;
+      const screenHeight = window.screen?.availHeight ?? null;
+      const windowWidth = window.innerWidth ?? null;
+      const windowHeight = window.innerHeight ?? null;
+
+      return {
+        capturedAt: new Date().toISOString(),
+        userAgent: navigator.userAgent || "",
+        windowProp: Object.keys(window).length,
+        windowWidth,
+        windowHeight,
+        windowRatio: windowHeight ? windowWidth / windowHeight : null,
+        screenWidth,
+        screenHeight,
+        screenRatio: screenHeight ? screenWidth / screenHeight : null,
+        pixelRatio: window.devicePixelRatio ?? null,
+        colorDepth: window.screen?.colorDepth ?? null,
+        orientation: window.screen?.orientation?.type ?? "unavailable",
+        orientationAngle: window.screen?.orientation?.angle ?? null,
+        os: navigator.platform || "unavailable",
+        threads: navigator.hardwareConcurrency ?? null,
+        memory: navigator.deviceMemory ?? null,
+        systemLanguages: navigator.languages?.join(", ") || "",
+        language: navigator.language || ""
+      };
+    }
+
+    async function getIpDiagnostics(record) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+
+      try {
+        const response = await fetch(IP_LOOKUP_URL, {
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`IP lookup failed (${response.status})`);
+
+        const data = await response.json();
+        record.ipAddress = data.YourFuckingIPAddress || "";
+        record.location = data.YourFuckingLocation || "";
+        record.hostname = data.YourFuckingHostname || "";
+        record.isp = data.YourFuckingISP || "";
+        record.city = data.YourFuckingCity || "";
+        record.country = data.YourFuckingCountry || "";
+        record.countryCode = data.YourFuckingCountryCode || "";
+      } catch (error) {
+        record.ipLookupError = error.name === "AbortError" ? "IP lookup timed out" : String(error);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function sendToGoogleSheet(record) {
+      if (!SHEETS_WEB_APP_URL.startsWith("https://script.google.com/macros/s/")) {
+        throw new Error("Add your deployed Apps Script Web App URL in index.html first.");
+      }
+
+      // text/plain avoids a browser CORS preflight. The response is opaque in no-cors mode,
+      // so the page cannot read a success/error message from Apps Script.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        await fetch(SHEETS_WEB_APP_URL, {
+          method: "POST",
+          mode: "no-cors",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify(record),
+          signal: controller.signal,
+          cache: "no-store"
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function main() {
+      const record = getBrowserDiagnostics();
+
+      try {
+        await getIpDiagnostics(record);
+        await sendToGoogleSheet(record);
+        statusElement.textContent = "Test information sent. Opening YouTube…";
+      } catch (error) {
+        console.error("Could not submit test information:", error);
+        statusElement.textContent = "Could not confirm submission. Opening YouTube…";
+      }
+
+      // Give the browser a moment to finish the request before navigating away.
+      setTimeout(() => window.location.replace(YOUTUBE_URL), 400);
+    }
+
+    main();
+  </script>
+</body>
+</html>
